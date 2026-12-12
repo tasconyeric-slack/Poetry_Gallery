@@ -1,12 +1,5 @@
-const {
-  db,
-  limit,
-  keyOf,
-  ensure,
-  media,
-  hash,
-  fail,
-} = require("../server/store.cjs");
+const { db, limit, hash, fail, cover } = require("../server/store.cjs");
+const lib = require("../server/library.cjs");
 const generate = require("../server/bailian.cjs");
 const { createHmac, timingSafeEqual } = require("node:crypto");
 const age = 31536000;
@@ -71,6 +64,7 @@ module.exports = async (req, res) => {
     const pub = !post && ["public", "sharedMedia"].includes(op);
     if (!pub && !family) fail(401);
     if (!post && op === "list") return send(await db("list"));
+    if (!post && op === "library") return send(await lib.library());
     if (post && op === "uploadPhoto") {
       if (
         typeof b.image !== "string" ||
@@ -121,14 +115,23 @@ module.exports = async (req, res) => {
     }
     const p = await db(pub ? "public" : "get", { id });
     if (!post && ["public", "get"].includes(op)) {
-      const [art, voice] = await Promise.all(
-        ["art", "voice"].map((k) => db("asset", { key: keyOf(k, p) })),
-      );
-      return send({ ...p, art: !!art, voice: !!voice });
+      const items = await lib.versions(p);
+      const versions = pub
+        ? items
+            .filter((v, i) => items.findIndex((x) => x.kind === v.kind) === i)
+            .map(({ kind, key }) => ({ kind, key }))
+        : items;
+      return send({ ...p, versions });
     }
-    if (post && op === "generate" && ["art", "voice"].includes(kind)) {
+    if (post && ["generate", "select", "uploadMedia", "idea"].includes(op)) {
       if (p.version !== b.version) fail(409);
-      return send(await ensure(kind, p));
+      return send(
+        await (op === "idea"
+          ? lib.idea(p)
+          : op === "select"
+            ? lib.select(p, b)
+            : lib.make(p, b)),
+      );
     }
     if (!post && ["media", "sharedMedia"].includes(op)) {
       if (kind === "photo") {
@@ -138,7 +141,10 @@ module.exports = async (req, res) => {
         res.setHeader("Content-Type", "image/jpeg");
         return res.status(200).send(Buffer.from(photo.jpeg, "base64"));
       }
-      const { mime, bytes } = await media(kind, p);
+      const { mime, bytes } =
+        kind === "cover"
+          ? await cover(kind, p)
+          : await lib.media(p, kind, b.key, pub);
       res.setHeader("Content-Type", mime);
       res.setHeader("Accept-Ranges", "bytes");
       const range = req.headers.range?.match(/^bytes=(\d+)-(\d*)$/);
@@ -164,6 +170,6 @@ module.exports = async (req, res) => {
     }
     fail(400);
   } catch (e) {
-    res.status(e.status || 502).json({ error: true });
+    res.status(e.status || 502).json({ error: true, provider: e.provider });
   }
 };

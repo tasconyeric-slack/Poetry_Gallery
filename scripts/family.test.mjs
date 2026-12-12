@@ -40,10 +40,20 @@ global.fetch = async (url, init) => {
     return new Response(readFileSync("scripts/poem.jpg"));
   const { model } = JSON.parse(init.body);
   calls[model] = (calls[model] || 0) + 1;
-  if (model === "qwen3-tts-flash")
-    return new Response(
-      'data: {"output":{"audio":{"data":"AAAAAA=="},"finish_reason":"stop"}}\n',
-    );
+  if (model === "qwen-flash")
+    return Response.json({
+      choices: [
+        {
+          message: {
+            content: JSON.stringify({
+              title: 0,
+              author: -1,
+              scene: "小桥流水，暮色，远景留白",
+            }),
+          },
+        },
+      ],
+    });
   const src = "https://oss.aliyuncs.com/x";
   return Response.json({
     choices: [{ message: { content: raw } }],
@@ -72,12 +82,15 @@ const server = createServer(async (req, res) => {
     };
     return handler(req, res);
   }
-  const path = /^\/(gallery\.(js|css)|fonts\/[\w.-]+)$/.test(pathname)
+  const path = /^\/(tune[0-2]\.mp3|gallery\.(js|css)|fonts\/[\w.-]+)$/.test(
+    pathname,
+  )
     ? pathname
     : "/index.html";
   res.setHeader(
     "content-type",
     {
+      mp3: "audio/mpeg",
       js: "text/javascript",
       css: "text/css",
       html: "text/html; charset=utf-8",
@@ -148,6 +161,47 @@ try {
     await get("edit").waitFor();
     assert.equal(await page.textContent("aside pre"), "傍晚，在桥边");
     await shot("read");
+    await click("more");
+    await page.selectOption("#script", "1");
+    await page.waitForFunction(() =>
+      document.querySelector("h2").textContent.includes("後"),
+    );
+    await page.selectOption("#script", "0");
+    await page.selectOption("#font", "1");
+    await click("more");
+    for (const n of [2, 3, 4]) {
+      await page.selectOption("#layout", String(n));
+      await shot("style" + n);
+    }
+    await click("more");
+    await page.selectOption("#font", "0");
+    await click("more");
+
+    await page.selectOption("#layout", "1");
+    await shot("vertical");
+    await click("share");
+    await page.waitForSelector("dialog[open] img");
+    writeFileSync(
+      ".qa/family/" + width + "-vcard.jpg",
+      Buffer.from(
+        (await page.getAttribute("dialog img", "src")).split(",")[1],
+        "base64",
+      ),
+    );
+    await click("close");
+    await page.selectOption("#layout", "0");
+    await click("adjust");
+    await shot("styles");
+    await click("collapse");
+    await click("music");
+    await page.waitForSelector("#library button");
+    await page.waitForFunction(
+      () => document.querySelector("#tracks audio")?.currentTime > 0,
+    );
+    await page.fill("#volume", "0.31");
+    assert.equal(await page.textContent("output"), "31%");
+    await click("collapse");
+    await click("music");
     assert.equal(await page.locator("#memories img").count(), 2);
     const id = page.url().split("/").pop();
     await click("share");
@@ -217,6 +271,34 @@ try {
         200,
       );
     }
+    await page.reload();
+    await get("edit").waitFor();
+    await click("adjust");
+    await page.click('[data-tab="voice"]');
+    await page.setInputFiles("#material", "src/tune2.mp3");
+    await page.waitForFunction(
+      () => document.querySelectorAll("#versions option").length === 2,
+    );
+    await page.waitForFunction(() =>
+      [...document.querySelectorAll("#tracks audio")].every(
+        (a) => a.currentTime > 0,
+      ),
+    );
+    await page.selectOption("#versions", { index: 1 });
+    await page.waitForFunction(
+      () => document.querySelector("#versions").selectedIndex === 0,
+    );
+    await page.click('[data-tab="music"]');
+    await page.setInputFiles("#material", "src/tune0.mp3");
+    await page.waitForSelector("#library button:nth-of-type(4)");
+    await guest.reload();
+    await guest.waitForSelector("#voice");
+    await guest.click("#music");
+    await guest.waitForFunction(() =>
+      [...document.querySelectorAll("#tracks audio")].some(
+        (a) => a.currentTime > 0,
+      ),
+    );
     await click("edit");
     page.once("dialog", (d) => d.accept());
     await click("hide");
@@ -249,7 +331,7 @@ try {
     await page.close();
     console.log("OK", width);
   }
-  assert.equal(calls["qwen3-tts-flash"], 1);
+  assert.equal(calls["qwen-audio-3.1-tts-plus"], 1);
   assert.equal(calls["z-image-turbo"], 1);
   console.log(calls);
 } finally {
