@@ -1,5 +1,6 @@
 const multi = "/api/v1/services/aigc/multimodal-generation/generation";
 async function call(path, body) {
+  const stream = path.endsWith("/SpeechSynthesizer");
   const r = await fetch(
     (process.env.DASHSCOPE_WORKSPACE_ID &&
     /^[a-z0-9-]+$/.test(process.env.DASHSCOPE_WORKSPACE_ID)
@@ -13,6 +14,7 @@ async function call(path, body) {
       signal: AbortSignal.timeout(70000),
       headers: {
         Authorization: "Bearer " + process.env.DASHSCOPE_API_KEY,
+        ...(stream ? { "X-DashScope-SSE": "enable" } : {}),
         "Content-Type": "application/json",
       },
       body: JSON.stringify(body),
@@ -25,6 +27,7 @@ async function call(path, body) {
       code: j.code || j.error?.code,
     });
   }
+  if (stream) return streamAudio(await r.text());
   return r.json();
 }
 async function flash(system, content) {
@@ -180,10 +183,10 @@ async function generate(kind, p, s = {}) {
         format: "mp3",
         sample_rate: 24000,
         instruction,
-        speech_rate: s.speed,
+        rate: s.speed,
       },
     });
-    return download(j.output.audio.url, "audio/mpeg");
+    return j;
   }
   if (kind === "music") {
     const prompt = [s.style, s.mood, s.extra].join("，"),
@@ -228,3 +231,22 @@ async function generate(kind, p, s = {}) {
   throw Error("kind");
 }
 module.exports = generate;
+
+async function streamAudio(text) {
+  const chunks = [];
+  let complete = false;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith("data:")) continue;
+    const payload = line.slice(5).trim();
+    if (!payload || payload === "[DONE]") continue;
+    const { code, output } = JSON.parse(payload);
+    if (code) throw Object.assign(Error("tts"), { code });
+    if (output?.audio?.data)
+      chunks.push(Buffer.from(output.audio.data, "base64"));
+    if (output?.finish_reason === "stop") complete = true;
+  }
+  const bytes = Buffer.concat(chunks);
+  if (!complete || bytes.length < 64 || bytes.length > 12000000)
+    throw Object.assign(Error("tts"), { code: "IncompleteStream" });
+  return { mime: "audio/mpeg", data: bytes.toString("base64") };
+}

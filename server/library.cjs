@@ -165,6 +165,8 @@ async function make(p, b) {
         scene: (await idea(p)).scene,
       });
     if (kind === "music") {
+      if (!process.env.MINIMAX_API_KEY && process.env.FUN_MUSIC_ENABLED !== "1")
+        fail(503);
       if (o.mode === "诗词歌曲" && p.body.length > 3500) fail(413);
       Object.assign(s, {
         mode: str(o.mode, "纯音乐"),
