@@ -220,8 +220,7 @@ export function studio(p, id, pub, ui) {
     chosen = "",
     musicList,
     context,
-    gain,
-    played = false;
+    gain;
   const voiceEl = new Audio(),
     bg = new Audio();
   bg.loop = true;
@@ -240,7 +239,16 @@ export function studio(p, id, pub, ui) {
     context?.resume();
   }
   function picture() {
-    $("#picture").innerHTML =
+    const frame = $("#picture");
+    const imageURL =
+      active("art") || p.cover_id
+        ? url(active("art") ? "art" : "cover")
+        : $("#memories img")?.getAttribute("src");
+    const main = $("main");
+    if (imageURL)
+      main.style.setProperty("--artwork", 'url("' + imageURL + '")');
+    else main.style.removeProperty("--artwork");
+    frame.innerHTML =
       active("art") || p.cover_id
         ? '<img alt="诗意配图" src="' +
           url(active("art") ? "art" : "cover") +
@@ -286,6 +294,9 @@ export function studio(p, id, pub, ui) {
       if (!gone) say("请点播放器的播放键试听");
     }
   };
+  bg.onplay = () => {
+    if (!gone) mix();
+  };
   voiceEl.onplay = () => {
     if (!gone && active("music")) {
       mix();
@@ -299,7 +310,9 @@ export function studio(p, id, pub, ui) {
   };
   async function toggle(k) {
     if (k === "art")
-      return $("#picture").scrollIntoView({
+      return (
+        $("article").dataset.layout === "2" ? $("article") : $("#picture")
+      ).scrollIntoView({
         block: "center",
         behavior: "smooth",
       });
@@ -517,6 +530,15 @@ export function studio(p, id, pub, ui) {
         : "") +
       btn("make", "生成" + titles[k], "", "red") +
       (v.length ? btn("fresh", "重新生成新版本") : "");
+    if (k === "music" && !p.canCompose) {
+      $("#make").textContent = "云端作曲暂未开通";
+      $("#make").disabled = true;
+      if ($("#fresh")) $("#fresh").hidden = true;
+      $("#library").insertAdjacentHTML(
+        "beforebegin",
+        "<p>云端作曲暂未开通。可直接选曲或上传音乐。</p>",
+      );
+    }
     $("#collapse").onclick = () => {
       sample?.pause();
       panel.hidden = true;
@@ -541,6 +563,17 @@ export function studio(p, id, pub, ui) {
       if (key) prefs[key] = e.target.value;
       if (key === "speed") $("#rate").textContent = prefs.speed + "×";
     };
+    if (k === "art") {
+      const styleCards = panel.querySelectorAll("button[data-key=art]");
+      styleCards.forEach((card, n) => {
+        const stamp = document.createElement("span");
+        stamp.className = "swatch";
+        stamp.setAttribute("aria-hidden", "true");
+        stamp.style.backgroundPosition =
+          (n % 4) * 31 + "% " + (n > 3 ? "72%" : "48%");
+        card.prepend(stamp);
+      });
+    }
     if ($("#versions"))
       $("#versions").onchange = (e) =>
         busy(e.target, () => choose(v[e.target.value]));
@@ -662,6 +695,7 @@ export function studio(p, id, pub, ui) {
     sample?.pause();
     voiceEl.pause();
     bg.pause();
+    $("main").style.removeProperty("--artwork");
     context?.close();
   };
 }

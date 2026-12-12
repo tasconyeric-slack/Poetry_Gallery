@@ -27,14 +27,3 @@ for (const file of [
     "node_modules/opencc-js/" + file,
     "dist/opencc-" + file.split("/").pop(),
   );
-// Production credentials are write-only on Vercel. Run the requested live
-// samples once on this specific release, never on ordinary builds or previews.
-if (
-  process.env.VERCEL_ENV === "production" &&
-  process.env.VERCEL_GIT_COMMIT_MESSAGE?.startsWith("诗词馆 · 流式朗诵") &&
-  Date.now() < Date.parse("2026-12-15T00:00Z")
-) {
-  await import("./v2-release.mjs")
-    .then((m) => m.verify())
-    .catch(() => console.info("gallery-v2 checks skipped"));
-}

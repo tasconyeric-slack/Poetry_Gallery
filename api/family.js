@@ -121,7 +121,19 @@ module.exports = async (req, res) => {
             .filter((v, i) => items.findIndex((x) => x.kind === v.kind) === i)
             .map(({ kind, key }) => ({ kind, key }))
         : items;
-      return send({ ...p, versions });
+      return send({
+        ...p,
+        versions,
+        ...(!pub
+          ? {
+              canCompose: Boolean(
+                process.env.MINIMAX_API_KEY ||
+                (process.env.DASHSCOPE_API_KEY &&
+                  process.env.FUN_MUSIC_ENABLED === "1"),
+              ),
+            }
+          : {}),
+      });
     }
     if (post && ["generate", "select", "uploadMedia", "idea"].includes(op)) {
       if (p.version !== b.version) fail(409);
