@@ -7,10 +7,12 @@
     "test": "node scripts/family.test.mjs"
   },
   "dependencies": {
+    "@fontsource/lxgw-wenkai-tc": "^5.3.2",
     "@fontsource/ma-shan-zheng": "5.3.2",
     "@fontsource/noto-serif-sc": "5.3.2",
     "esbuild": "0.28.2",
-    "lucide": "1.91.0"
+    "lucide": "1.91.0",
+    "opencc-js": "^1.4.2"
   },
   "devDependencies": {
     "playwright": "1.60.0",

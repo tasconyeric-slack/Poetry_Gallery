@@ -1,3 +1,4 @@
+import { reader, studio } from "./reader";
 import "@fontsource/ma-shan-zheng/400.css";
 import "@fontsource/noto-serif-sc/400.css";
 import "./gallery.css";
@@ -69,15 +70,26 @@ let timer,
   search = "",
   genre = "",
   dirty = false,
-  sound;
+  cleanup;
 function say(s) {
-  const el = dialog.open ? $("#tip") : $("#notice");
+  const el = (dialog.open && $("#tip")) || $("#notice");
   el.textContent = s;
   clearTimeout(timer);
   timer = setTimeout(() => (el.textContent = ""), 5500);
 }
 async function busy(el, fn, msg = "请稍候…") {
   if (el.disabled) return;
+  if (el.closest(".actions") && el.id !== "share") {
+    el.disabled = true;
+    try {
+      await fn();
+    } catch (e) {
+      say(e.message);
+    } finally {
+      el.disabled = false;
+    }
+    return;
+  }
   const prev = el.innerHTML;
   el.disabled = true;
   el.textContent = msg;
@@ -111,7 +123,7 @@ async function api(op, args = {}, post = false) {
           op === "generate"
             ? "正在制作中，请稍后重新打开"
             : "作品已有更新，请先复制保留修改再刷新",
-        413: "这首诗较长，请使用设备朗读",
+        413: "内容较长，请使用本地上传",
         429: "操作次数较多，请稍后再试",
       }[r.status] || "服务暂时不可用，请稍后再试",
     );
@@ -293,7 +305,7 @@ function edit(p = {}) {
       "<form>" +
       field("title", "题目", "写个题目", 120) +
       '<div class="compose">正文' +
-      btn("photo", "从照片识字", "camera") +
+      btn("photo", "拍照 / 传图识诗", "camera") +
       '</div><input hidden type="file" accept="image/*" id="file"><div id="check"></div><textarea aria-label="正文" id="body" rows="5" maxlength="30000" placeholder="在这里写诗，也可以粘贴整首诗">' +
       esc(p.body) +
       '</textarea><label>创作小记 <small>选填 · 仅家人可见</small><textarea id="note" rows="2" maxlength="5000" placeholder="写写缘起，或记下时间、地点">' +
@@ -371,8 +383,7 @@ function edit(p = {}) {
   };
   const body = $("#body");
   $("form").oninput = () => (dirty = true);
-  function fill(raw, img) {
-    const fields = parse(raw);
+  function fill(raw, img, fields = parse(raw)) {
     for (const [k, v] of Object.entries(fields))
       if (v || k === "body") $("#" + k).value = v;
     dirty = true;
@@ -414,8 +425,11 @@ function edit(p = {}) {
         body.readOnly = true;
         try {
           const image = await photo(f);
-          const { text } = await post("ocr", { image });
-          if (serial === current) fill(text, image);
+          const { text, fields } = await post("ocr", { image });
+          if (serial === current) {
+            fill(text, image, fields);
+            $(".optional").open = true;
+          }
         } catch {
           say("未能识别，请换张清晰的照片，或直接输入正文");
         } finally {
@@ -480,6 +494,8 @@ function edit(p = {}) {
     };
 }
 function read(p, id, pub) {
+  const action = (k, name, icon) => btn(k, "<span>" + name + "</span>", icon);
+  const has = (k) => p.versions.some((v) => v.kind === k);
   const url = (k) =>
     "/api/family?" +
     new URLSearchParams({ op: pub ? "sharedMedia" : "media", kind: k, id });
@@ -490,19 +506,21 @@ function read(p, id, pub) {
     },
     { capture: true, once: true },
   );
-  const picture = (k) => '<img src="' + url(k) + '" alt="诗意配图">';
+
   document.title = p.title + " · 诗词馆";
   view(
     (pub
       ? '<div class="signature">诗词馆</div>'
       : top("赏诗", btn("edit", "编辑", "pencil"))) +
-      "<article><h2>" +
-      esc(p.title) +
-      "</h2><p>" +
-      esc([p.author, p.composed_on].filter(Boolean).join("　")) +
-      "</p><pre>" +
-      esc(typeset(p.body)) +
-      "</pre><b>诗</b></article>" +
+      '<div id="settings"></div><article></article><div class="actions">' +
+      (!pub ? action("art", "配图", "image") : "") +
+      (!pub || has("voice") ? action("voice", "朗诵", "headphones") : "") +
+      (!pub || has("music") ? action("music", "配乐", "music") : "") +
+      (!pub ? btn("share", "<span>分享</span>", "share-2", "red") : "") +
+      '</div><div id="player"></div>' +
+      (!pub
+        ? btn("adjust", "调整风格 · 上传素材") + '<div hidden id="panel"></div>'
+        : "") +
       (!pub && p.note
         ? "<aside><strong>创作小记</strong><pre>" +
           esc(p.note) +
@@ -521,97 +539,21 @@ function read(p, id, pub) {
             '">',
         )
         .join("") +
-      '</div><div id="picture">' +
-      (p.art ? picture("art") : p.cover_id ? picture("cover") : "") +
-      '</div><div class="actions">' +
-      (pub ? "" : btn("art", p.art ? "查看配图" : "生成配图", "image")) +
-      (!pub || p.voice ? btn("voice", "听朗诵", "headphones") : "") +
-      (pub
-        ? ""
-        : btn("music", "谱曲配乐", "music") +
-          btn("share", "分享卡片", "share-2", "red")) +
-      '</div><div id="player"></div>',
+      '</div><div id="picture"></div>',
     "read",
   );
-  const payload = { id, version: p.version },
-    current = serial;
-  if ($("#voice"))
-    $("#voice").onclick = () =>
-      busy(
-        $("#voice"),
-        async () => {
-          if (sound) {
-            if (sound.paused) await sound.play();
-            else sound.pause();
-            return;
-          }
-          if (!p.voice) {
-            try {
-              await post("generate", { ...payload, kind: "voice" });
-              p.voice = true;
-            } catch (e) {
-              if (!window.speechSynthesis) throw e;
-              $("#player").innerHTML =
-                "<p>云端朗诵暂不可用</p>" +
-                btn("local", "用设备朗读", "headphones");
-              $("#local").onclick = () => {
-                speechSynthesis.cancel();
-                const s = new SpeechSynthesisUtterance(p.body);
-                s.lang = "zh-CN";
-                s.rate = 0.8;
-                speechSynthesis.speak(s);
-              };
-              renderIcons();
-              return;
-            }
-          }
-          if (serial !== current) return;
-          sound = new Audio(url("voice"));
-          sound.controls = true;
-          $("#player").replaceChildren(sound);
-          const update = () => {
-            if (current !== serial || !sound) return;
-            $("#voice").innerHTML = sound.paused
-              ? i("headphones") + "听朗诵"
-              : i("pause") + "暂停朗诵";
-            renderIcons();
-          };
-          sound.onplay = sound.onpause = sound.onended = update;
-          sound.onerror = () => say("音频加载失败，请刷新重试");
-          try {
-            await sound.play();
-          } catch {
-            say("请点击播放键开始朗诵");
-          }
-        },
-        "准备朗诵…",
-      );
+  const ui = { $, esc, btn, api, post, busy, say, photo, renderIcons };
+  const work = reader(p, ui);
+  cleanup = studio(p, id, pub, ui);
   if (pub) return;
   $("#edit").onclick = () => (location.hash = "edit/" + id);
-  $("#music").onclick = () => say("配乐暂未开通，可以先听朗诵。");
-  $("#art").onclick = () =>
-    busy(
-      $("#art"),
-      async () => {
-        if (!p.art) {
-          await post("generate", { ...payload, kind: "art" });
-          if (current !== serial) return;
-          p.art = true;
-          $("#picture").innerHTML = picture("art");
-          $("#art").innerHTML = i("image") + "查看配图";
-          renderIcons();
-        }
-        $("#picture").scrollIntoView({ block: "center" });
-      },
-      "正在绘画…",
-    );
   $("#share").onclick = () =>
     busy(
       $("#share"),
       async () => {
-        const img = $("#memories img") || $("#picture img");
+        const img = $("#picture img") || $("#memories img");
         if (img) await img.decode().catch(() => {});
-        const pages = await cards(p, ink, img);
+        const pages = await cards(work(), ink, img);
         for (const extra of [...document.querySelectorAll("#memories img")]) {
           await extra.decode().catch(() => {});
           if (extra.naturalWidth) pages.push(extra.src);
@@ -694,8 +636,9 @@ async function route() {
   dirty = false;
   const n = ++serial;
   dialog.close();
-  sound?.pause();
-  sound = null;
+  cleanup?.();
+  cleanup = null;
+  document.body.classList.remove("night");
   window.speechSynthesis?.cancel();
   document.title = "诗词馆";
   const [page, id] = location.hash.slice(1).split("/");

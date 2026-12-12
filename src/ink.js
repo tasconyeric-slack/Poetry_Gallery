@@ -46,7 +46,7 @@ export function landscape() {
     c.ellipse(x, y, r, h, 0, 0, 7);
     c.fill();
   }
-  c.fillStyle = "#f8f5ec";
+  c.fillStyle = "#f7f3ea";
   c.fillRect(0, 0, 1800, 840);
   dot(1310, 249, 69, "#d87554");
   for (let layer = 0; layer < 6; layer++) {
@@ -141,7 +141,10 @@ export function landscape() {
 }
 export async function cards(p, ink, img) {
   await document.fonts.ready;
-  const font = '"Noto Serif SC",serif';
+  const r = p.reading,
+    paper = r.dark ? "#202c2a" : r.paper === 1 ? "#ffffff" : "#f8f5ec";
+  const font = (r.font ? '"LXGW WenKai TC",' : "") + '"Noto Serif SC",serif';
+  const size = Math.round(r.size * 2.22);
   const cv = document.createElement("canvas");
   cv.width = 1080;
   const c = cv.getContext("2d");
@@ -152,7 +155,8 @@ export async function cards(p, ink, img) {
       let line = "";
       for (const ch of row) {
         if (
-          c.measureText(line + ch).width > 824 &&
+          c.measureText(line + ch).width + (line.length + 1) * size * r.gap >
+            824 &&
           !/[，。！？、；：」》]/.test(ch)
         ) {
           lines.push(line);
@@ -168,16 +172,19 @@ export async function cards(p, ink, img) {
     by = wrap([p.author, p.composed_on].filter(Boolean).join("　"), 38);
   let lines = [
     ...title.map((s) => [s, 66, 100]),
-    ...by.map((s) => [s, 38, 74]),
-    ["", 0, 44],
-    ...wrap(typeset(p.body), 51).map((s) => [s, 51, 94]),
+    ...by.filter(Boolean).map((s) => [s, 38, 74]),
+    ...(r.layout === 1 ? [] : [["", 0, 44]]),
+    ...wrap(p.body, size).map((s) => [s, size, Math.round(size * r.line)]),
   ];
   const result = [];
   while (lines.length) {
-    const page = lines.splice(0, 45);
+    const page = lines.splice(
+      0,
+      r.layout === 1 ? 8 : Math.floor(4100 / Math.max(100, size * r.line)),
+    );
     const h = page.reduce((a, b) => a + b[2], 0);
-    cv.height = Math.max(1440, h + 630);
-    c.fillStyle = "#f8f5ec";
+    cv.height = r.layout === 1 ? 1920 : Math.max(1440, h + 630);
+    c.fillStyle = paper;
     c.fillRect(0, 0, 1080, cv.height);
     const pic = img?.naturalWidth ? img : ink;
     const scale = 1080 / (pic.naturalWidth || pic.width);
@@ -186,30 +193,54 @@ export async function cards(p, ink, img) {
     c.beginPath();
     c.rect(0, cv.height - 485, 1080, 485);
     c.clip();
+    if (r.dark) c.globalAlpha = 0.48;
     c.drawImage(pic, 0, cv.height - (485 + ph) / 2, 1080, ph);
     let fade = c.createLinearGradient(0, cv.height - 485, 0, cv.height - 290);
-    fade.addColorStop(0, "#f8f5ec");
-    fade.addColorStop(1, "#f8f5ec00");
+    fade.addColorStop(0, paper);
+    fade.addColorStop(1, paper + "00");
     c.fillStyle = fade;
     c.fillRect(0, cv.height - 486, 1080, 205);
     c.restore();
     c.strokeStyle = "#9f8b62";
     c.lineWidth = 2;
     c.strokeRect(34, 34, 1012, cv.height - 68);
+    if (r.layout === 3) c.strokeRect(44, 44, 992, cv.height - 88);
     c.textAlign = "center";
     c.textBaseline = "middle";
     let y = (cv.height - h - 400) / 2;
-    for (const [s, size, step] of page) {
-      c.font = size + "px " + font;
-      c.fillStyle = size === 38 ? "#8d3826" : "#192f2c";
-      c.fillText(s, 540, y + step / 2, 920);
-      y += step;
+    if (r.layout === 1) {
+      let x = 540 + (page.length - 1) * 55;
+      for (const [s, sz] of page) {
+        c.fillStyle = r.dark ? "#f7f3ea" : "#22332e";
+        c.font = sz + "px " + font;
+        c.save();
+        c.globalAlpha = 0.32;
+        c.fillRect(x + 55, 115, 1, 1210);
+        c.restore();
+        let top = 165;
+        for (const ch of s) {
+          c.fillText(ch, x, top);
+          top += sz * (1 + r.gap);
+        }
+        x -= 110;
+      }
+      y = 1340;
+    } else
+      for (const [s, size, step] of page) {
+        c.letterSpacing = size * r.gap + "px";
+        c.font = size + "px " + font;
+        c.fillStyle = r.dark ? "#f8f5ec" : size === 38 ? "#8d3826" : "#192f2c";
+        c.fillText(s, 540, y + step / 2, 920);
+        y += step;
+      }
+    if (r.seal) {
+      c.letterSpacing = "0px";
+      c.fillStyle = "#a13522";
+      c.fillRect(508, y + 24, 64, 64);
+      c.fillStyle = "#fff";
+      c.font = '50px "Ma Shan Zheng",serif';
+      c.fillText(r.seal, 540, y + 55, 58);
     }
-    c.fillStyle = "#a13522";
-    c.fillRect(508, y + 24, 64, 64);
-    c.fillStyle = "#fff";
-    c.font = '50px "Ma Shan Zheng",serif';
-    c.fillText("诗", 540, y + 55);
     result.push(cv.toDataURL("image/jpeg", 0.95));
   }
   return result;
