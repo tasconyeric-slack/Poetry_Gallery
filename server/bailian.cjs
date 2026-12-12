@@ -7,11 +7,49 @@ async function call(path, body) {
     headers: {
       Authorization: "Bearer " + process.env.DASHSCOPE_API_KEY,
       "Content-Type": "application/json",
+      ...(body.model === "qwen3-tts-flash"
+        ? { "X-DashScope-SSE": "enable" }
+        : {}),
     },
     body: JSON.stringify(body),
   });
   if (!r.ok) throw Error("provider " + r.status);
-  return r.json();
+
+  if (body.model !== "qwen3-tts-flash") return r.json();
+  const chunks = [];
+  let complete = false;
+  for (const line of (await r.text()).split(/\r?\n/)) {
+    if (!line.startsWith("data:")) continue;
+    const s = line.slice(5).trim();
+    if (!s || s === "[DONE]") continue;
+    const e = JSON.parse(s);
+    if (e.code) throw Error("stream failure");
+    const audio = e.output?.audio;
+    if (audio?.data) chunks.push(Buffer.from(audio.data, "base64"));
+    if (e.output?.finish_reason === "stop" || audio?.url || e.usage)
+      complete = true;
+  }
+  if (!chunks.length || !complete)
+    throw Error(chunks.length ? "partial stream" : "no audio");
+  const pcm = Buffer.concat(chunks);
+  if (pcm.length > 11500000) throw Error("size");
+  const wav = Buffer.alloc(44);
+  wav.write("RIFF");
+  wav.writeUInt32LE(36 + pcm.length, 4);
+  wav.write("WAVEfmt ", 8);
+  wav.writeUInt32LE(16, 16);
+  wav.writeUInt16LE(1, 20);
+  wav.writeUInt16LE(1, 22);
+  wav.writeUInt32LE(24000, 24);
+  wav.writeUInt32LE(48000, 28);
+  wav.writeUInt16LE(2, 32);
+  wav.writeUInt16LE(16, 34);
+  wav.write("data", 36);
+  wav.writeUInt32LE(pcm.length, 40);
+  return {
+    mime: "audio/wav",
+    data: Buffer.concat([wav, pcm]).toString("base64"),
+  };
 }
 module.exports = async function generate(kind, p) {
   if (kind === "ocr") {
@@ -68,10 +106,9 @@ module.exports = async function generate(kind, p) {
           parameters: { size: "1024*768", prompt_extend: false, n: 1 },
         },
   );
+  if (voice) return j;
   const url = new URL(
-    voice
-      ? j.output.audio.url
-      : j.output.choices[0].message.content.find((c) => c.image).image,
+    j.output.choices[0].message.content.find((c) => c.image).image,
   );
   if (url.protocol !== "https:" || !url.hostname.endsWith(".aliyuncs.com"))
     throw Error("media");

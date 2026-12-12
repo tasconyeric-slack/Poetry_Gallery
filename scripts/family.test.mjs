@@ -28,7 +28,7 @@ process.env.GATEWAY_KEY = crypto.randomUUID();
 process.env.FAMILY_PASSCODE = crypto.randomUUID();
 process.env.DASHSCOPE_API_KEY = crypto.randomUUID();
 const raw =
-  "《静夜思》\n唐·李白\n床前明月光，\n疑是地上霜。\n举头望明月，\n低头思故乡。";
+  "雨后散步\n雨停了，我们沿着河走，\n你把伞上的水珠抖了抖。\n桥那头，晚霞刚好落下来，\n我拍下了你和半条河。";
 const calls = {};
 global.fetch = async (url, init) => {
   if (String(url).includes("workers.dev"))
@@ -40,6 +40,10 @@ global.fetch = async (url, init) => {
     return new Response(readFileSync("scripts/poem.jpg"));
   const { model } = JSON.parse(init.body);
   calls[model] = (calls[model] || 0) + 1;
+  if (model === "qwen3-tts-flash")
+    return new Response(
+      'data: {"output":{"audio":{"data":"AAAAAA=="},"finish_reason":"stop"}}\n',
+    );
   const src = "https://oss.aliyuncs.com/x";
   return Response.json({
     choices: [{ message: { content: raw } }],
@@ -121,19 +125,30 @@ try {
     await shot("write");
     await page.setInputFiles("#file", ".qa/family/" + width + "-write.png");
     await page.check("#check input");
-    assert.equal(await get("author").inputValue(), "李白");
+    assert.equal(await get("title").inputValue(), "雨后散步");
+    await page.setInputFiles("#photos", [
+      "scripts/poem.jpg",
+      ".qa/family/" + width + "-write.png",
+    ]);
+    await page.waitForSelector("#album img:nth-child(1)");
+    await page.waitForFunction(
+      () => document.querySelectorAll("#album img").length === 2,
+    );
+    await get("note").fill("傍晚，在桥边");
+    await shot("album");
     await click("save");
     await get("edit").waitFor();
     assert.equal(
       await page.textContent("article pre"),
-      raw.split("\n").slice(2).join("\n"),
+      raw.split("\n").slice(1).join("\n"),
     );
     await click("edit");
-    await get("title").fill("静夜思");
-    await get("genre").selectOption("五言");
+    await get("title").fill("雨后的河边");
     await click("save");
     await get("edit").waitFor();
+    assert.equal(await page.textContent("aside pre"), "傍晚，在桥边");
     await shot("read");
+    assert.equal(await page.locator("#memories img").count(), 2);
     const id = page.url().split("/").pop();
     await click("share");
     await page.waitForSelector("dialog[open] img");
@@ -154,11 +169,27 @@ try {
     await guest.goto(host + "/share/" + link);
     await guest.waitForSelector("article");
     assert.equal(await guest.locator("#edit").count(), 0);
+    assert.equal(await guest.locator("aside").count(), 0);
+    assert.equal(
+      (
+        await (
+          await guest.request.get(host + "/api/family?op=public&id=" + link)
+        ).json()
+      ).note,
+      undefined,
+    );
+    await guest.waitForFunction(
+      () =>
+        document.querySelectorAll("#memories img").length === 2 &&
+        [...document.querySelectorAll("#memories img")].every(
+          (img) => img.naturalWidth > 0,
+        ),
+    );
     await click("close");
     await page.click(".top a");
     await get("new").waitFor();
     await shot("home");
-    await page.fill(".search input", "望明月");
+    await page.fill(".search input", "伞上的水珠");
     await page.click("section a");
     await get("edit").waitFor();
     for (const kind of ["voice", "art"]) {

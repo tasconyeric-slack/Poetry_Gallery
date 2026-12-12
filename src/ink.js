@@ -144,7 +144,13 @@ export async function cards(p, ink, img) {
     ...title.map((s) => [s, 66, 100]),
     ...by.map((s) => [s, 38, 74]),
     ["", 0, 44],
-    ...wrap(p.body, 51).map((s) => [s, 51, 94]),
+    ...wrap(
+      p.body
+        .split("\n")
+        .map((l) => (l.length > 32 ? l.replace(/([。！？])(?=.)/g, "$1\n") : l))
+        .join("\n"),
+      51,
+    ).map((s) => [s, 51, 94]),
   ];
   const result = [];
   while (lines.length) {

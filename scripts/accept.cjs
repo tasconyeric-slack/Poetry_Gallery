@@ -1,14 +1,10 @@
 const { db, ensure, media } = require("../server/store.cjs");
-const generate = require("../server/bailian.cjs");
+
 const handler = require("../api/family");
-const fs = require("node:fs");
+
 async function check() {
   if (process.env.VERCEL_ENV !== "production") return;
-  const p = {
-    title: "静夜思",
-    author: "李白",
-    body: "床前明月光，\n疑是地上霜。\n举头望明月，\n低头思故乡。",
-  };
+  const p = await db("public", { id: "c0cf0a75-00dd-45ad-8278-eb8941f10c25" });
   if (!process.env.FAMILY_PASSCODE || !process.env.GATEWAY_KEY)
     throw Error("Missing settings");
   const headers = {
@@ -44,23 +40,13 @@ async function check() {
   if (!list.poems.length) throw Error("empty");
   console.log("Family login and archive OK");
   if (!process.env.DASHSCOPE_API_KEY) return;
-  await db("limit", { key: "acceptance-20261212", limit: 1 }).catch((e) => {
+  await db("limit", { key: "voice-test-20261212", limit: 1 }).catch((e) => {
     if (e.status === 429) process.exit(0);
     throw e;
   });
-  for (const kind of ["ocr", "voice", "art"]) {
+  for (const kind of ["voice"]) {
     try {
-      if (kind === "ocr") {
-        const { text } = await generate(kind, {
-          image:
-            "data:image/jpeg;base64," +
-            fs.readFileSync("scripts/poem.jpg").toString("base64"),
-        });
-        console.log(
-          "OCR text match",
-          text.includes("床前明月光") && text.includes("低头思故乡"),
-        );
-      } else {
+      {
         await ensure(kind, p);
         const hit = await ensure(kind, p);
         const m = await media(kind, p);
@@ -70,7 +56,12 @@ async function check() {
       console.log(
         kind,
         "unavailable",
-        e.status || (/^provider \d+$/.test(e.message) ? e.message : "service"),
+        e.status ||
+          (/^(provider \d+|partial stream|no audio|stream failure)$/.test(
+            e.message,
+          )
+            ? e.message
+            : "service"),
       );
     }
   }

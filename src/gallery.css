@@ -511,3 +511,83 @@ header h1 {
   max-height: 66vh;
   object-fit: contain;
 }
+
+.compose {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+#photo {
+  background: none;
+  border: 0;
+  color: var(--red);
+  padding: 0;
+  margin: 0;
+  font-size: 17px;
+  min-height: 44px;
+}
+#add {
+  border: 1px dashed #52695d;
+  background: #fffaf0aa;
+}
+.optional {
+  margin: 12px 0;
+}
+.optional summary {
+  font-size: 16px;
+  line-height: 44px;
+}
+#album {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+#album div {
+  position: relative;
+  margin-bottom: 12px;
+}
+#album img,
+.thumb {
+  aspect-ratio: 1;
+  object-fit: cover;
+  margin: 0;
+  border-radius: 6px;
+}
+#album button {
+  position: absolute;
+  bottom: 0;
+  right: 0;
+  background: #15221ecc;
+  color: white;
+  font-size: 16px;
+}
+.thumb {
+  width: 80px;
+  height: 80px;
+  margin-left: auto;
+}
+#memories img {
+  max-height: 76vh;
+  object-fit: contain;
+}
+article pre {
+  text-wrap: balance;
+}
+#note {
+  font:
+    17px/1.6 system-ui,
+    sans-serif;
+}
+aside {
+  border-left: 3px solid #b97e5e;
+  padding: 4px 18px;
+  margin-bottom: 24px;
+}
+aside strong {
+  font-size: 16px;
+  color: #79533c;
+}
+aside pre {
+  font-size: 18px;
+  margin-top: 6px;
+}

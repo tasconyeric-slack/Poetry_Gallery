@@ -71,6 +71,21 @@ module.exports = async (req, res) => {
     const pub = !post && ["public", "sharedMedia"].includes(op);
     if (!pub && !family) fail(401);
     if (!post && op === "list") return send(await db("list"));
+    if (post && op === "uploadPhoto") {
+      if (
+        typeof b.image !== "string" ||
+        b.image.length > 1200000 ||
+        !/^data:image\/jpeg;base64,\/9j\/[\w+/=]+$/.test(b.image)
+      )
+        fail(400);
+      await limit("photos", 180);
+      return send(
+        await db("uploadPhoto", {
+          key: hash(b.image),
+          data: b.image.split(",")[1],
+        }),
+      );
+    }
     if (post && op === "ocr") {
       if (!process.env.DASHSCOPE_API_KEY) fail(503);
       if (
@@ -92,6 +107,11 @@ module.exports = async (req, res) => {
       if (
         op === "save" &&
         (!b.p ||
+          !Array.isArray(b.p.photos) ||
+          b.p.photos.length > 9 ||
+          b.p.photos.some(
+            (x) => typeof x !== "string" || !/^[a-f0-9]{64}$/.test(x),
+          ) ||
           !["title", "author", "body", "genre", "composed_on"].every(
             (k) => typeof b.p[k] === "string",
           ))
@@ -111,6 +131,13 @@ module.exports = async (req, res) => {
       return send(await ensure(kind, p));
     }
     if (!post && ["media", "sharedMedia"].includes(op)) {
+      if (kind === "photo") {
+        if (!p.photos.includes(b.key)) fail(404);
+        const photo = await db("photo", { key: b.key });
+        if (!photo) fail(404);
+        res.setHeader("Content-Type", "image/jpeg");
+        return res.status(200).send(Buffer.from(photo.jpeg, "base64"));
+      }
       const { mime, bytes } = await media(kind, p);
       res.setHeader("Content-Type", mime);
       res.setHeader("Accept-Ranges", "bytes");

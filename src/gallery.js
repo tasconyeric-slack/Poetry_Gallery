@@ -63,7 +63,7 @@ document.body.style.setProperty(
   "--ink",
   "url(" + ink.toDataURL("image/jpeg", 0.91) + ")",
 );
-const brand = "<h1>诗词馆<b>家藏</b></h1>";
+const brand = "<h1>诗词馆<b>随笔</b></h1>";
 let timer,
   serial = 0,
   search = "",
@@ -146,7 +146,7 @@ function home(poems) {
       btn("new", "记一首诗", "plus", "red") +
       '</header><div class="search">' +
       i("search") +
-      '<input type="search" placeholder="搜题目、作者或诗句" aria-label="搜索诗词"></div><nav></nav><section></section>',
+      '<input type="search" placeholder="搜题目、诗句或日期" aria-label="搜索诗词"></div><nav></nav><section></section>',
     "home",
   );
   $("#new").onclick = () => (location.hash = "new");
@@ -185,7 +185,7 @@ function home(poems) {
         .filter(
           (p) =>
             (!genre || genre === p.genre) &&
-            [p.title, p.body, p.author, p.composed_on, p.genre]
+            [p.title, p.body, p.author, p.composed_on, p.genre, p.note]
               .join(" ")
               .includes(search.trim()),
         )
@@ -200,6 +200,13 @@ function home(poems) {
             '</div><div class="line">' +
             esc(p.body.trim().split("\n")[0]) +
             "</div></div>" +
+            (p.album && p.album !== "[]"
+              ? '<img class="thumb" loading="lazy" alt="随诗照片" src="/api/family?op=media&kind=photo&id=' +
+                p.id +
+                "&key=" +
+                JSON.parse(p.album)[0] +
+                '">'
+              : "") +
             i("chevron-right") +
             "</a>",
         )
@@ -233,12 +240,11 @@ function parse(raw) {
     (/^《.*》$|^题目[:：]/.test(rows[0]) ||
       (!/[，。！？、；]/.test(rows[0]) &&
         rows[0].length <= 25 &&
-        rows[1].length <= 14 &&
-        !/[，。！？]/.test(rows[1])))
+        (rows[0].length < rows[1].length || /^作者/.test(rows[1]))))
   ) {
     title = rows.shift().replace(/^题目[:：]\s*/, "");
     const m = rows[0]?.match(
-      /^(?:作者[:：]\s*)?(?:[【\[（(]?(先秦|两汉|汉|魏晋|唐代?|宋代?|元代?|明代?|清代?|近现代|当代)[】\]）)·\s]*)?([\u3400-\u9fff]{2,4})$/,
+      /^(?:作者[:：]\s*|(?=[【\[（(]))(?:[【\[（(]?(先秦|两汉|汉|魏晋|唐代?|宋代?|元代?|明代?|清代?|近现代|当代)[】\]）)·\s]*)?([\u3400-\u9fff]{2,4})$/,
     );
     if (m) {
       rows.shift();
@@ -261,7 +267,11 @@ async function photo(file) {
   cv.width = img.width * k;
   cv.height = img.height * k;
   cv.getContext("2d").drawImage(img, 0, 0, cv.width, cv.height);
-  return cv.toDataURL("image/jpeg", 0.84);
+  for (const quality of [0.86, 0.73, 0.61, 0.48, 0.36]) {
+    const uri = cv.toDataURL("image/jpeg", quality);
+    if (uri.length < 1199000) return uri;
+  }
+  throw Error("照片太大，请换一张");
 }
 function edit(p = {}) {
   const id = p.id || crypto.randomUUID();
@@ -280,24 +290,84 @@ function edit(p = {}) {
   view(
     top(p.id ? "编辑诗作" : "记一首诗", "", p.id ? "#read/" + id : "#home") +
       "<form>" +
-      btn("photo", "拍照 / 传图识诗", "camera") +
-      '<input hidden type="file" accept="image/*" id="file"><div id="check"></div><label>正文<textarea id="body" rows="5" maxlength="30000" placeholder="在这里写诗，也可以粘贴整首诗">' +
+      field("title", "题目", "写个题目", 120) +
+      '<div class="compose">正文' +
+      btn("photo", "从照片识字", "camera") +
+      '</div><input hidden type="file" accept="image/*" id="file"><div id="check"></div><textarea aria-label="正文" id="body" rows="5" maxlength="30000" placeholder="在这里写诗，也可以粘贴整首诗">' +
       esc(p.body) +
-      "</textarea></label>" +
-      field("title", "题目", "请输入诗题", 120) +
-      '<div class="pair">' +
+      '</textarea><label>创作小记 <small>选填 · 仅家人可见</small><textarea id="note" rows="2" maxlength="5000" placeholder="写写缘起，或记下时间、地点">' +
+      esc(p.note) +
+      '</textarea></label><div id="album"></div><input type="file" id="photos" multiple accept="image/*" hidden>' +
+      btn("add", "添加照片", "image") +
+      '<details class="optional"><summary>署名、日期和分类（选填）</summary><div class="pair">' +
       field("author", "作者", "选填", 120) +
-      field("composed_on", "朝代或日期", "选填", 40) +
+      field("composed_on", "日期", "选填", 40) +
       '</div><label>分类<select id="genre">' +
       ["其他", "五言", "七言", "词"]
         .map((t) => "<option>" + t + "</option>")
         .join("") +
-      '</select></label><button class="red" id="save">保存诗作</button>' +
+      '</select></label></details><button class="red" id="save">保存诗作</button>' +
       (p.id ? btn("hide", "删除诗作", "", "plain") : "") +
       "</form>",
     "edit",
   );
   $("#genre").value = p.genre || "其他";
+
+  const album = (p.photos || []).map((key) => ({
+    key,
+    url: "/api/family?op=media&kind=photo&id=" + id + "&key=" + key,
+  }));
+  function draw() {
+    $("#album").innerHTML = album
+      .map(
+        (a, n) =>
+          '<div><img alt="照片 ' +
+          (n + 1) +
+          '" src="' +
+          a.url +
+          '"><button type="button" aria-label="移除第 ' +
+          (n + 1) +
+          ' 张" data-remove="' +
+          n +
+          '">移除</button></div>',
+      )
+      .join("");
+    $("#add").hidden = album.length === 9;
+  }
+  draw();
+  $("#album").onclick = (e) => {
+    const n = e.target.dataset.remove;
+    if (n != null) {
+      album.splice(+n, 1);
+      dirty = true;
+      draw();
+    }
+  };
+  $("#add").onclick = () => $("#photos").click();
+  $("#photos").onchange = async (e) => {
+    const files = [...e.target.files];
+    e.target.value = "";
+    if (files.length + album.length > 9)
+      return say("每首最多添加 9 张照片，请少选几张");
+    const n = serial;
+    const save = $("#save"),
+      ocr = $("#photo");
+    save.disabled = ocr.disabled = true;
+    await busy(
+      $("#add"),
+      async () => {
+        for (const file of files) {
+          const url = await photo(file);
+          if (n !== serial) return;
+          album.push({ url });
+          dirty = true;
+          draw();
+        }
+      },
+      "正在整理照片…",
+    );
+    save.disabled = ocr.disabled = false;
+  };
   const body = $("#body");
   $("form").oninput = () => (dirty = true);
   function fill(raw, img) {
@@ -339,7 +409,7 @@ function edit(p = {}) {
     busy(
       $("#photo"),
       async () => {
-        $("#save").disabled = true;
+        $("#save").disabled = $("#add").disabled = true;
         body.readOnly = true;
         try {
           const image = await photo(f);
@@ -349,7 +419,7 @@ function edit(p = {}) {
           say("未能识别，请换张清晰的照片，或直接输入正文");
         } finally {
           if (serial === current) {
-            $("#save").disabled = false;
+            $("#save").disabled = $("#add").disabled = false;
             body.readOnly = false;
           }
         }
@@ -368,12 +438,29 @@ function edit(p = {}) {
       $("#save"),
       async () => {
         const fields = Object.fromEntries(
-          ["title", "author", "composed_on", "body", "genre"].map((k) => [
-            k,
-            $("#" + k).value,
-          ]),
+          ["title", "author", "composed_on", "body", "genre", "note"].map(
+            (k) => [k, $("#" + k).value],
+          ),
         );
-        await post("save", { id, p: { ...fields, version: p.version } });
+        const controls = [
+          ...$("form").querySelectorAll("textarea,button,select,input"),
+        ];
+        controls.forEach((el) => (el.disabled = true));
+        try {
+          for (const a of album)
+            if (!a.key)
+              a.key = (await post("uploadPhoto", { image: a.url })).key;
+          await post("save", {
+            id,
+            p: {
+              ...fields,
+              photos: album.map((a) => a.key),
+              version: p.version,
+            },
+          });
+        } finally {
+          controls.forEach((el) => (el.disabled = false));
+        }
         dirty = false;
         search = genre = "";
         location.replace("#read/" + id);
@@ -413,8 +500,34 @@ function read(p, id, pub) {
       "</h2><p>" +
       esc([p.author, p.composed_on].filter(Boolean).join("　")) +
       "</p><pre>" +
-      esc(p.body) +
-      '</pre><b>诗</b></article><div id="picture">' +
+      esc(
+        p.body
+          .split("\n")
+          .map((l) =>
+            l.length > 32 ? l.replace(/([。！？])(?=.)/g, "$1\n") : l,
+          )
+          .join("\n"),
+      ) +
+      "</pre><b>诗</b></article>" +
+      (!pub && p.note
+        ? "<aside><strong>创作小记</strong><pre>" +
+          esc(p.note) +
+          "</pre></aside>"
+        : "") +
+      '<div id="memories">' +
+      (p.photos || [])
+        .map(
+          (key, j) =>
+            '<img alt="随诗照片 ' +
+            (j + 1) +
+            '" src="' +
+            url("photo") +
+            "&key=" +
+            key +
+            '">',
+        )
+        .join("") +
+      '</div><div id="picture">' +
       (p.art ? picture("art") : p.cover_id ? picture("cover") : "") +
       '</div><div class="actions">' +
       (pub ? "" : btn("art", p.art ? "查看配图" : "生成配图", "image")) +
@@ -502,13 +615,17 @@ function read(p, id, pub) {
     busy(
       $("#share"),
       async () => {
-        const img = $("#picture img");
+        const img = $("#memories img") || $("#picture img");
         if (img) await img.decode().catch(() => {});
         const pages = await cards(p, ink, img);
+        for (const extra of [...document.querySelectorAll("#memories img")]) {
+          await extra.decode().catch(() => {});
+          if (extra.naturalWidth) pages.push(extra.src);
+        }
         dialog.innerHTML =
           '<div class="top"><strong>分享卡片</strong>' +
           btn("close", "关闭", "x") +
-          '</div><p>长按图片保存，或复制链接发给亲友</p><div class="pair">' +
+          '</div><p>长按图片保存，链接含全部随诗照片</p><div class="pair">' +
           btn("copy", "复制分享链接", "link", "red") +
           '<a id="download" download="诗笺.jpg" href="' +
           pages[0] +

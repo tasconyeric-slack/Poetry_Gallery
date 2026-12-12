@@ -32,11 +32,20 @@ async function family(req, env) {
       ))
         ? reply({ ok: true })
         : bad(429);
+    case "photo":
+      return reply(
+        await first("SELECT jpeg FROM family_photos WHERE digest=?", key),
+      );
+    case "uploadPhoto":
+      await run("INSERT OR IGNORE INTO family_photos VALUES(?,?)", key, data);
+      return reply({ key });
     case "list":
       return reply({
         poems: (
           await q(
-            "SELECT p.*,f.link" + active + " ORDER BY updated_at DESC",
+            "SELECT p.*,f.link,(SELECT photos FROM family_albums WHERE poem_id=p.id AND version<=p.version ORDER BY version DESC LIMIT 1) AS album" +
+              active +
+              " ORDER BY updated_at DESC",
           ).all()
         ).results,
       });
@@ -46,20 +55,33 @@ async function family(req, env) {
         op === "get"
           ? await first("SELECT p.*,f.link" + active + " AND p.id=?", id)
           : await first(
-              "SELECT p.id,title,author,body,genre,composed_on,cover_id" +
+              "SELECT p.version,p.id,title,author,body,genre,composed_on,cover_id" +
                 active +
                 " AND ((p.status='published' AND p.id=?) OR f.link=?)",
               id,
               id,
             );
-      return row ? reply(row) : bad(404);
+      if (!row) return bad(404);
+      const album = await first(
+        "SELECT photos FROM family_albums WHERE poem_id=? AND version<=? ORDER BY version DESC LIMIT 1",
+        row.id,
+        row.version,
+      );
+      row.photos = JSON.parse(album?.photos || "[]");
+      if (op === "public") delete row.version;
+      return reply(row);
     }
     case "cover":
       return reply(
         await first("SELECT media_type,base64 FROM covers WHERE id=?", id),
       );
     case "save": {
+      if (p.note === undefined)
+        p.note =
+          (await first("SELECT note FROM poems WHERE id=?", id))?.note || "";
       if (
+        typeof p.note !== "string" ||
+        p.note.length > 5000 ||
         !p.title.trim() ||
         p.title.length > 120 ||
         p.author.length > 120 ||
@@ -70,26 +92,46 @@ async function family(req, env) {
       )
         return bad();
       const now = new Date().toISOString();
-      const args = [p.title, p.author, p.body, p.genre, p.composed_on, now, id];
-      if (p.version)
-        return result(
-          await run(
-            "UPDATE poems SET title=?,author=?,body=?,genre=?,composed_on=?,updated_at=?,version=version+1 WHERE id=? AND version=? AND NOT EXISTS(SELECT 1 FROM family_access WHERE poem_id=poems.id AND hidden=1)",
+      const args = [
+        p.title,
+        p.author,
+        p.body,
+        p.genre,
+        p.composed_on,
+        p.note,
+        now,
+        id,
+      ];
+      const photos = JSON.stringify(p.photos || []);
+      const version = p.version || 0;
+      const record = q(
+        "INSERT INTO family_albums(poem_id,version,photos) SELECT ?,?,? WHERE COALESCE((SELECT version FROM poems WHERE id=?),0)=? AND NOT EXISTS(SELECT 1 FROM family_access WHERE poem_id=? AND hidden=1)",
+        id,
+        version + 1,
+        photos,
+        id,
+        version,
+        id,
+      );
+      const change = p.version
+        ? q(
+            "UPDATE poems SET title=?,author=?,body=?,genre=?,composed_on=?,note=?,updated_at=?,version=version+1 WHERE id=? AND version=? AND NOT EXISTS(SELECT 1 FROM family_access WHERE poem_id=poems.id AND hidden=1)",
             ...args,
             p.version,
-          ),
-        );
-      const n = await run(
-        "INSERT INTO poems(title,author,body,genre,composed_on,updated_at,id,created_at,status) VALUES(?,?,?,?,?,?,?,?,'draft') ON CONFLICT(id) DO NOTHING",
-        ...args,
-        now,
-      );
-      if (n) return result(n);
+          )
+        : q(
+            "INSERT INTO poems(title,author,body,genre,composed_on,note,updated_at,id,created_at,status) VALUES(?,?,?,?,?,?,?,?,?,'draft') ON CONFLICT(id) DO NOTHING",
+            ...args,
+            now,
+          );
+      const [, saved] = await env.DB.batch([record, change]);
+      if (saved.meta.changes) return result(1);
+      if (version) return bad(409);
       const existing = await first("SELECT * FROM poems WHERE id=?", id);
       return result(
         existing?.version === 1 &&
-          ["title", "author", "body", "genre", "composed_on"].every(
-            (k) => existing[k] === p[k],
+          ["title", "author", "body", "genre", "composed_on", "note"].every(
+            (k) => (existing[k] || "") === p[k],
           ),
       );
     }
@@ -183,8 +225,21 @@ async function family(req, env) {
 }
 export default {
   async fetch(req, env, ctx) {
-    if (new URL(req.url).pathname != "/family")
-      return legacy.fetch(req, env, ctx);
+    const url = new URL(req.url);
+    if (url.pathname != "/family") {
+      const res = await legacy.fetch(req, env, ctx);
+      if (
+        !res.ok ||
+        !["list", "detail", "collection-detail"].includes(
+          url.searchParams.get("op") || "list",
+        )
+      )
+        return res;
+      const payload = await res.json();
+      for (const poem of payload.poems || []) delete poem.note;
+      if (payload.poem) delete payload.poem.note;
+      return Response.json(payload, { headers: res.headers });
+    }
     try {
       return await family(req, env);
     } catch {
