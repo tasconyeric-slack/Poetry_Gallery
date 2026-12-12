@@ -155,8 +155,11 @@ export async function cards(p, ink, img) {
       let line = "";
       for (const ch of row) {
         if (
-          c.measureText(line + ch).width + (line.length + 1) * size * r.gap >
-            824 &&
+          (r.layout === 1
+            ? Array.from(line + ch).length * size * (1 + r.gap)
+            : c.measureText(line + ch).width +
+              (line.length + 1) * size * r.gap) >
+            (r.layout === 1 ? 1040 : 824) &&
           !/[，。！？、；：」》]/.test(ch)
         ) {
           lines.push(line);
@@ -187,14 +190,18 @@ export async function cards(p, ink, img) {
     c.fillStyle = paper;
     c.fillRect(0, 0, 1080, cv.height);
     const pic = img?.naturalWidth ? img : ink;
-    const scale = 1080 / (pic.naturalWidth || pic.width);
+    const scale = Math.max(
+      1080 / (pic.naturalWidth || pic.width),
+      485 / (pic.naturalHeight || pic.height),
+    );
+    const pw = (pic.naturalWidth || pic.width) * scale;
     const ph = (pic.naturalHeight || pic.height) * scale;
     c.save();
     c.beginPath();
     c.rect(0, cv.height - 485, 1080, 485);
     c.clip();
     if (r.dark) c.globalAlpha = 0.48;
-    c.drawImage(pic, 0, cv.height - (485 + ph) / 2, 1080, ph);
+    c.drawImage(pic, (1080 - pw) / 2, cv.height - (485 + ph) / 2, pw, ph);
     let fade = c.createLinearGradient(0, cv.height - 485, 0, cv.height - 290);
     fade.addColorStop(0, paper);
     fade.addColorStop(1, paper + "00");

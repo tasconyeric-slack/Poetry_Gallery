@@ -124,6 +124,8 @@ mkdirSync(".qa/family", { recursive: true });
 try {
   for (const width of [375, 1280, 430]) {
     const page = await browser.newPage({
+      isMobile: width < 700,
+      hasTouch: width < 700,
       viewport: { width, height: width === 1280 ? 900 : 812 },
     });
     page.setDefaultTimeout(6500);
@@ -151,6 +153,16 @@ try {
     );
     await get("code").fill(process.env.FAMILY_PASSCODE);
     await page.click("button");
+    await get("new").waitFor();
+    const session = (await page.context().cookies()).find(
+      (c) => c.name === "gallery",
+    );
+    assert(
+      session.httpOnly &&
+        session.secure &&
+        session.expires > Date.now() / 1000 + 180 * 86400,
+    );
+    await page.reload();
     await click("new");
     await get("body").waitFor();
     await shot("write");
@@ -206,10 +218,19 @@ try {
         "base64",
       ),
     );
-    await click("close");
+    await click("mv");
+    await page.waitForSelector(".video-studio[open] #video-canvas");
+    await click("video-close");
     await page.selectOption("#layout", "0");
     await click("adjust");
     await shot("styles");
+    for (const tab of ["art", "voice", "music"]) {
+      await page.click('[data-tab="' + tab + '"]');
+      if (tab === "music") await page.waitForSelector("#library button");
+      await page
+        .locator("#panel")
+        .screenshot({ path: ".qa/family/" + width + "-" + tab + "-panel.png" });
+    }
     await click("collapse");
     await click("music");
     await page.waitForSelector("#library button");
@@ -333,6 +354,14 @@ try {
     await click("save");
     await get("edit").waitFor();
     assert.equal(await page.textContent("article pre"), "  灯亮了。\n");
+    await click("adjust");
+    await page.click('[data-tab="music"]');
+    await page.click("#library button:nth-of-type(4)");
+    await page.waitForFunction(
+      () => document.querySelector("#tracks audio")?.currentTime > 0,
+    );
+    await page.reload();
+    await page.waitForSelector("#tracks audio");
     await page.click(".top a");
     await click("new");
     await get("body").evaluate((el, raw) => {
@@ -351,7 +380,79 @@ try {
   }
   assert.equal(calls["qwen-audio-3.1-tts-plus"], 1);
   assert.equal(calls["z-image-turbo"], 1);
+
   console.log(calls);
+  const generate = (await import("../server/bailian.cjs")).default;
+  const p = { body: "不改一字，\n\n保留诗行。", title: "原作", author: "作者" };
+  const sent = [];
+  process.env.MINIMAX_API_KEY = crypto.randomUUID();
+  global.fetch = async (url, init) => {
+    const body = JSON.parse(init.body);
+    sent.push(body);
+    if (body.model === "music-2.6")
+      return Response.json({ data: { audio: "494433" } });
+    if (body.model === "z-image-turbo")
+      return Response.json({
+        output: {
+          choices: [
+            { message: { content: [{ image: "https://oss.aliyuncs.com/p" }] } },
+          ],
+        },
+      });
+    return new Response(
+      "data:" +
+        JSON.stringify({
+          output: {
+            audio: { data: Buffer.alloc(128).toString("base64") },
+            finish_reason: "stop",
+          },
+        }),
+    );
+  };
+  for (const mode of ["诗词歌曲", "纯音乐"]) {
+    await generate("music", p, { mode, style: "竹笛", extra: "平静" });
+    const req = sent.at(-1);
+    assert.equal(req.lyrics_optimizer, false);
+    assert.equal(req.is_instrumental, mode === "纯音乐");
+    assert.equal(req.lyrics, mode === "纯音乐" ? undefined : p.body);
+    assert(!req.prompt.includes(p.body));
+  }
+  const voices = new Set();
+  for (let voice = 0; voice < 6; voice++) {
+    await generate("voice", p, {
+      voice,
+      speed: 0.85,
+      pronounce: "重读 chóng",
+      extra: "缓缓收尾",
+    });
+    const { input } = sent.at(-1);
+    assert(input.text.endsWith(p.body));
+    assert(!input.text.includes("缓缓收尾"));
+    assert(input.instruction.includes("重读 chóng"));
+    assert.equal(input.rate, 0.85);
+    voices.add(input.voice);
+  }
+  assert.equal(voices.size, 6);
+  const upstream = global.fetch;
+  global.fetch = (url, init) =>
+    init?.body
+      ? upstream(url, init)
+      : new Response(readFileSync("scripts/poem.jpg"));
+  for (const ratio of [0, 1, 2]) {
+    await generate("art", p, { ratio, style: "宋画", scene: "云海，清晨" });
+    const req = sent.at(-1);
+    assert.equal(
+      req.parameters.size,
+      ["720*1280", "1024*1024", "1280*720"][ratio],
+    );
+    const prompt = req.input.messages[0].content[0].text;
+    assert(
+      prompt.includes("云海") &&
+        prompt.includes("严禁") &&
+        !prompt.includes("不改一字"),
+    );
+  }
+  console.log("Provider request checks OK");
 } finally {
   await browser.close();
   server.close();

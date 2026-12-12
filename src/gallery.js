@@ -325,6 +325,10 @@ function edit(p = {}) {
     "edit",
   );
   $("#genre").value = p.genre || "其他";
+  let autoGenre = !p.id;
+  $("#genre").onchange = () => {
+    autoGenre = false;
+  };
 
   const album = (p.photos || []).map((key) => ({
     key,
@@ -457,6 +461,23 @@ function edit(p = {}) {
             (k) => [k, $("#" + k).value],
           ),
         );
+        if (autoGenre) {
+          const verses = fields.body
+            .split(/[，。！？；、\n]+/u)
+            .filter(Boolean);
+          if ([4, 8].includes(verses.length)) {
+            for (const n of [5, 7]) {
+              if (
+                verses.every(
+                  (line) =>
+                    Array.from(line).length === n &&
+                    /^\p{Script=Han}+$/u.test(line),
+                )
+              )
+                fields.genre = n === 5 ? "五言" : "七言";
+            }
+          }
+        }
         const controls = [
           ...$("form").querySelectorAll("textarea,button,select,input"),
         ];
@@ -568,6 +589,7 @@ function read(p, id, pub) {
           '">' +
           i("download") +
           '保存图片</a></div><div id="tip" role="status"></div><div id="manual"></div>' +
+          btn("mv", "制作诗词视频", "", "plain") +
           pages
             .map(
               (s, j) =>
@@ -588,6 +610,12 @@ function read(p, id, pub) {
             )
             .join("") +
           btn("revoke", "停止分享", "", "plain");
+        $("#mv").onclick = async () => {
+          dialog.close();
+          document.querySelectorAll("audio").forEach((a) => a.pause());
+          const { openVideoStudio } = await import("../video-studio.js");
+          await openVideoStudio({ ...p, demo: false });
+        };
         $("#revoke").hidden = !p.link && p.status !== "published";
         $("#close").onclick = () => dialog.close();
         $("#copy").onclick = () =>
@@ -636,6 +664,8 @@ async function route() {
   dirty = false;
   const n = ++serial;
   dialog.close();
+  $("#notice").textContent = "";
+  $(".video-studio")?.close();
   cleanup?.();
   cleanup = null;
   document.body.classList.remove("night");
