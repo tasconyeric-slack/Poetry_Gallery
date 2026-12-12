@@ -31,7 +31,7 @@ for (const file of [
 // samples once on this specific release, never on ordinary builds or previews.
 if (
   process.env.VERCEL_ENV === "production" &&
-  process.env.VERCEL_GIT_COMMIT_MESSAGE?.startsWith("Poetry Gallery V2 ·") &&
+  process.env.VERCEL_GIT_COMMIT_MESSAGE?.startsWith("诗词馆 · 流式朗诵") &&
   Date.now() < Date.parse("2026-12-15T00:00Z")
 ) {
   await import("./v2-release.mjs")

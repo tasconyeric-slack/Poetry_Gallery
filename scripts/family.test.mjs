@@ -54,6 +54,24 @@ global.fetch = async (url, init) => {
         },
       ],
     });
+  if (model.startsWith("qwen-audio-3.1-tts-")) {
+    assert.equal(init.headers["X-DashScope-SSE"], "enable");
+    const bytes = readFileSync("src/tune1.mp3").subarray(0, 50000);
+    return new Response(
+      [bytes.subarray(0, 4000), bytes.subarray(4000)]
+        .map(
+          (b, i) =>
+            "data:" +
+            JSON.stringify({
+              output: {
+                audio: { data: b.toString("base64") },
+                finish_reason: i ? "stop" : "null",
+              },
+            }),
+        )
+        .join("\n"),
+    );
+  }
   const src = "https://oss.aliyuncs.com/x";
   return Response.json({
     choices: [{ message: { content: raw } }],

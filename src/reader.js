@@ -269,7 +269,11 @@ export function studio(p, id, pub, ui) {
         a.preload = "none";
         a.controls = true;
         a.setAttribute("aria-label", titles[k]);
-        $("#tracks").append(a);
+        const label = document.createElement("div");
+        label.className = "track";
+        label.textContent = titles[k];
+        if (!a.isConnected) $("#tracks").append(label);
+        if (!a.isConnected) $("#tracks").append(a);
       }
       if (k === "music") $("#mix").hidden = false;
     }
@@ -283,7 +287,7 @@ export function studio(p, id, pub, ui) {
     }
   };
   voiceEl.onplay = () => {
-    if (active("music")) {
+    if (!gone && active("music")) {
       mix();
       play(bg);
     }
@@ -408,7 +412,7 @@ export function studio(p, id, pub, ui) {
       if (gone) return;
       if (k === "music") {
         show(k);
-        say("云端作曲暂不可用，请选用下方曲库或上传音乐");
+        say("云端作曲未开通或暂不可用，请选曲库或上传音乐");
         return;
       }
       if (k === "voice" && window.speechSynthesis) {

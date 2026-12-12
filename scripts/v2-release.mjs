@@ -1,10 +1,10 @@
 // One release only. No family content, credentials or provider URLs in logs.
-import { readFileSync } from "node:fs";
+
 import { db } from "../server/store.cjs";
-import generate from "../server/bailian.cjs";
-import { make, idea } from "../server/library.cjs";
+
+import { make } from "../server/library.cjs";
 export async function verify() {
-  await db("limit", { key: "release-check-dec12-v2", limit: 1 });
+  await db("limit", { key: "release-dec12-audio-stream", limit: 1 });
   const p = {
     id: "release-check-dec12",
     title: "雨后的河边",
@@ -25,31 +25,9 @@ export async function verify() {
       );
     }
   }
-  await Promise.all([
-    run("music", async () => {
-      await make(p, {
-        kind: "music",
-        options: { style: "古琴独奏", mood: "清幽悠远", mode: "纯音乐" },
-      });
-      return "saved";
-    }),
-    run("ocr", async () => {
-      const j = await generate("ocr", {
-        image:
-          "data:image/jpeg;base64," +
-          readFileSync("scripts/reading-sample.jpg").toString("base64"),
-      });
-      return j.text.includes(p.title) && j.text.includes("雨停");
-    }),
-    run("tts", async () => {
-      const b = { kind: "voice", options: { voice: 0 } };
-      await make(p, b);
-      return (await make(p, b)).cached ? "audio cached" : "miss";
-    }),
-    run("art", async () => {
-      await idea(p);
-      await make(p, { kind: "art", options: { ratio: 1 } });
-      return "saved";
-    }),
-  ]);
+  await run("stream", async () => {
+    const b = { kind: "voice", options: { voice: 0, tone: "清幽淡然" } };
+    await make(p, b);
+    return (await make(p, b)).cached ? "audio cached" : "miss";
+  });
 }

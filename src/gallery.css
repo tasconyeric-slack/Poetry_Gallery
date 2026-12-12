@@ -1026,3 +1026,10 @@ body:has(article[data-layout="2"]):before {
     padding-bottom: 58px;
   }
 }
+
+.track {
+  font-size: 16px;
+  text-align: left;
+  margin: 10px 0 -10px;
+  color: var(--red);
+}
