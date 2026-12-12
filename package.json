@@ -1,0 +1,19 @@
+{
+  "name": "poetry_gallery",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/family.test.mjs"
+  },
+  "dependencies": {
+    "@fontsource/ma-shan-zheng": "5.3.2",
+    "@fontsource/noto-serif-sc": "5.3.2",
+    "esbuild": "0.28.2",
+    "lucide": "1.91.0"
+  },
+  "devDependencies": {
+    "playwright": "1.60.0",
+    "prettier": "3.10.2"
+  }
+}
