@@ -227,6 +227,24 @@ try {
       ).status(),
       404,
     );
+    await click("new");
+    await get("title").fill("晚归");
+    await get("body").fill("  灯亮了。\n");
+    await click("save");
+    await get("edit").waitFor();
+    assert.equal(await page.textContent("article pre"), "  灯亮了。\n");
+    await page.click(".top a");
+    await click("new");
+    await get("body").evaluate((el, raw) => {
+      const data = new DataTransfer();
+      data.setData("text/plain", raw);
+      el.dispatchEvent(
+        new ClipboardEvent("paste", { clipboardData: data, cancelable: true }),
+      );
+    }, raw);
+    assert.equal(await get("title").inputValue(), "雨后散步");
+    await click("undo");
+    assert.equal(await get("body").inputValue(), raw);
     await guest.close();
     await page.close();
     console.log("OK", width);

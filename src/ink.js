@@ -1,3 +1,29 @@
+export function typeset(text) {
+  return text
+    .split("\n")
+    .flatMap((row) => {
+      if (row.length <= 32) return [row];
+      return row
+        .replace(/([。！？])(?=.)/g, "$1\n")
+        .split("\n")
+        .flatMap((sentence) => {
+          if (sentence.trim().length <= 16) return [sentence];
+          const cuts = Array.from(
+            sentence.matchAll(/[，；]/g),
+            (m) => m.index + 1,
+          );
+          const middle = sentence.length / 2;
+          const cut = cuts.sort(
+            (a, b) => Math.abs(a - middle) - Math.abs(b - middle),
+          )[0];
+          return cut
+            ? [sentence.slice(0, cut), sentence.slice(cut)]
+            : [sentence];
+        });
+    })
+    .join("\n");
+}
+
 // Seeded brush washes. Draw once, reuse the same landscape on paper and screen.
 export function landscape() {
   const canvas = document.createElement("canvas");
@@ -144,13 +170,7 @@ export async function cards(p, ink, img) {
     ...title.map((s) => [s, 66, 100]),
     ...by.map((s) => [s, 38, 74]),
     ["", 0, 44],
-    ...wrap(
-      p.body
-        .split("\n")
-        .map((l) => (l.length > 32 ? l.replace(/([。！？])(?=.)/g, "$1\n") : l))
-        .join("\n"),
-      51,
-    ).map((s) => [s, 51, 94]),
+    ...wrap(typeset(p.body), 51).map((s) => [s, 51, 94]),
   ];
   const result = [];
   while (lines.length) {

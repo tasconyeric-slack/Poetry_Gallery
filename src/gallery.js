@@ -19,7 +19,7 @@ import {
   X,
   BookOpen,
 } from "lucide";
-import { landscape, cards } from "./ink";
+import { landscape, cards, typeset } from "./ink";
 const icons = {
   Camera,
   ChevronLeft,
@@ -157,6 +157,7 @@ function home(poems) {
   };
   function list() {
     const tags = [...new Set(poems.map((p) => p.genre))];
+    if (tags.length === 1) tags.length = 0;
     if (!tags.includes(genre)) genre = "";
     $("nav").innerHTML =
       ["", ...tags]
@@ -500,14 +501,7 @@ function read(p, id, pub) {
       "</h2><p>" +
       esc([p.author, p.composed_on].filter(Boolean).join("　")) +
       "</p><pre>" +
-      esc(
-        p.body
-          .split("\n")
-          .map((l) =>
-            l.length > 32 ? l.replace(/([。！？])(?=.)/g, "$1\n") : l,
-          )
-          .join("\n"),
-      ) +
+      esc(typeset(p.body)) +
       "</pre><b>诗</b></article>" +
       (!pub && p.note
         ? "<aside><strong>创作小记</strong><pre>" +
@@ -625,7 +619,7 @@ function read(p, id, pub) {
         dialog.innerHTML =
           '<div class="top"><strong>分享卡片</strong>' +
           btn("close", "关闭", "x") +
-          '</div><p>长按图片保存，链接含全部随诗照片</p><div class="pair">' +
+          '</div><p>长按保存图片，复制链接分享整首诗</p><div class="pair">' +
           btn("copy", "复制分享链接", "link", "red") +
           '<a id="download" download="诗笺.jpg" href="' +
           pages[0] +

@@ -1,4 +1,4 @@
-const { db, ensure, media } = require("../server/store.cjs");
+const { db, media } = require("../server/store.cjs");
 
 const handler = require("../api/family");
 
@@ -39,32 +39,7 @@ async function check() {
   );
   if (!list.poems.length) throw Error("empty");
   console.log("Family login and archive OK");
-  if (!process.env.DASHSCOPE_API_KEY) return;
-  await db("limit", { key: "voice-test-20261212", limit: 1 }).catch((e) => {
-    if (e.status === 429) process.exit(0);
-    throw e;
-  });
-  for (const kind of ["voice"]) {
-    try {
-      {
-        await ensure(kind, p);
-        const hit = await ensure(kind, p);
-        const m = await media(kind, p);
-        console.log(kind, "cache hit", hit.cached, m.mime, m.bytes.length);
-      }
-    } catch (e) {
-      console.log(
-        kind,
-        "unavailable",
-        e.status ||
-          (/^(provider \d+|partial stream|no audio|stream failure)$/.test(
-            e.message,
-          )
-            ? e.message
-            : "service"),
-      );
-    }
-  }
+  if (p.voice) await media("voice", p);
 }
 check().catch((e) => {
   console.error("Connection check failed", e.status || "configuration");

@@ -1,5 +1,5 @@
 {
-  "buildCommand": "npm run build && node scripts/accept.cjs",
+  "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "functions": { "api/family.js": { "maxDuration": 120 } },
   "rewrites": [
@@ -20,4 +20,5 @@
     }
   ]
 }
+
 
