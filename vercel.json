@@ -1,7 +1,23 @@
 {
-  "$schema": "https://openapi.vercel.sh/vercel.json",
-  "cleanUrls": true,
+  "buildCommand": "npm run build && node scripts/accept.cjs",
+  "outputDirectory": "dist",
+  "functions": { "api/family.js": { "maxDuration": 120 } },
   "rewrites": [
-    {"source": "/p/:id", "destination": "/api/share?id=:id"}
+    { "source": "/p/:id", "destination": "/index.html" },
+    { "source": "/share/:id", "destination": "/index.html" }
+  ],
+  "headers": [
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-Robots-Tag", "value": "noindex" },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'"
+        }
+      ]
+    }
   ]
 }
+

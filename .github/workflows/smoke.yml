@@ -44,22 +44,14 @@ jobs:
       - name: Private import SQL lifecycle
         run: node scripts/import-poems.test.mjs
 
-      - name: Install browser test runtime
+      - name: Family gallery build and browser journeys
         run: |
-          npm install --no-save --package-lock=false playwright@1.65.0
+          npm ci
           npx playwright install --with-deps chromium
-      - name: Mobile local authoring integration
-        run: |
-          node scripts/local-test-server.mjs &
-          node -e "(async()=>{for(let i=0;i<30;i++){try{if((await fetch('http://localhost:8080/')).ok)return}catch{}await new Promise(r=>setTimeout(r,300))}process.exit(1)})()"
-          node scripts/browser-r2.test.mjs
-          node scripts/browser-ui-share.test.mjs
-          node scripts/browser-collections.test.mjs
-          node scripts/visual-states.test.mjs
+          npm run build
+          npm test
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: local-browser-evidence
-          path: |
-            .qa/*.png
-            docs/evidence/*.png
+          path: .qa/family/

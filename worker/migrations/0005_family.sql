@@ -1,0 +1,4 @@
+CREATE TABLE IF NOT EXISTS family_access (poem_id TEXT PRIMARY KEY REFERENCES poems(id) ON DELETE CASCADE, link TEXT UNIQUE, hidden INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS family_limits (bucket TEXT PRIMARY KEY, used INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS family_assets (key TEXT PRIMARY KEY, lease TEXT, until_ms INTEGER, mime TEXT, parts INTEGER);
+CREATE TABLE IF NOT EXISTS family_chunks (key TEXT, lease TEXT, part INTEGER, data TEXT NOT NULL, PRIMARY KEY(key,lease,part));
